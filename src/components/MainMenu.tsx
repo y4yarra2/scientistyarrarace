@@ -1,9 +1,10 @@
-import { Play, Users, Zap, HelpCircle, Trophy } from 'lucide-react';
+import { Play, Users, Zap, HelpCircle, Trophy, Film } from 'lucide-react';
 import { AudioControls } from './AudioControls';
 
 interface MainMenuProps {
   onPlaySolo: () => void;
   onPlayMultiplayer: () => void;
+  onReplayIntro: () => void;
   musicMuted: boolean;
   sfxMuted: boolean;
   onToggleMusic: () => void;
@@ -13,6 +14,7 @@ interface MainMenuProps {
 export function MainMenu({
   onPlaySolo,
   onPlayMultiplayer,
+  onReplayIntro,
   musicMuted,
   sfxMuted,
   onToggleMusic,
@@ -21,7 +23,7 @@ export function MainMenu({
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-6 md:p-10">
       {/* Top Bar */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div className="pointer-events-auto flex items-center gap-3 text-sm font-medium text-slate-300">
           <span className="font-display text-base font-bold tracking-wider text-cyan-400">
             SCIENTIST YARRA RACE
@@ -29,15 +31,27 @@ export function MainMenu({
           <span aria-hidden="true" className="text-slate-600">
             /
           </span>
-          <span className="text-slate-400">3D Arcade Trivia Racing</span>
+          <span className="hidden text-slate-400 sm:inline">3D Arcade Trivia Racing</span>
         </div>
 
-        <AudioControls
-          musicMuted={musicMuted}
-          sfxMuted={sfxMuted}
-          onToggleMusic={onToggleMusic}
-          onToggleSfx={onToggleSfx}
-        />
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onReplayIntro}
+            title="Watch Cinematic Intro"
+            className="flex h-11 items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3.5 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-500/60 hover:text-white focus-visible:outline-2 focus-visible:outline-cyan-400"
+          >
+            <Film className="h-4 w-4 text-amber-400" />
+            <span className="hidden md:inline">Intro</span>
+          </button>
+
+          <AudioControls
+            musicMuted={musicMuted}
+            sfxMuted={sfxMuted}
+            onToggleMusic={onToggleMusic}
+            onToggleSfx={onToggleSfx}
+          />
+        </div>
       </div>
 
       {/* Main Left Hero Panel (leaves 3D showcase car clear on right/center) */}

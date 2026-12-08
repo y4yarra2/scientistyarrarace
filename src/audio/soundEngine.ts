@@ -686,6 +686,36 @@ class SoundEngine {
     });
   }
 
+  public playIntroStinger() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || this.sfxMuted) return;
+    const now = ctx.currentTime;
+
+    // Cinematic sub swell + filtered jet pass
+    this.playNoiseHit(now, 0.75, 'bandpass', 950, 0.14, this.sfxGain);
+
+    // Ascending synthwave fanfare chord (Am -> C -> E -> A5)
+    const notes = [220, 329.63, 440, 523.25, 659.25, 880];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = idx < 2 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.065);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, now + idx * 0.065);
+      filter.frequency.exponentialRampToValueAtTime(3400, now + idx * 0.065 + 0.35);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.065);
+      gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.065 + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.065 + 0.65);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain!);
+      osc.start(now + idx * 0.065);
+      osc.stop(now + idx * 0.065 + 0.7);
+    });
+  }
+
   public playVictory(won: boolean) {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.sfxMuted) return;

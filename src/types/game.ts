@@ -56,6 +56,7 @@ export interface CarConfig {
 }
 
 export type GamePhase =
+  | 'intro'
   | 'menu'
   | 'carSelect'
   | 'multiplayerLobby'

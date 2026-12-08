@@ -158,7 +158,10 @@ export class RaceEngine {
   private cameraLook = new THREE.Vector3(0, 1, 10);
   private currentFov = 62;
   private cameraRoll = 0;
+  private nitroShakeIntensity = 0;
+  private shakeTime = 0;
   private cameraMode: CameraMode = 'chase';
+  private introElapsed = 0;
   private countdownElapsed = 0;
   private finishOrbitAngle = 0;
   private showcaseOrbitYaw = 0.65;
@@ -512,12 +515,88 @@ export class RaceEngine {
 
   public setPhase(phase: GamePhase) {
     this.phase = phase;
-    if (phase === 'menu' || phase === 'carSelect' || phase === 'multiplayerLobby') {
+    if (phase === 'intro') {
+      this.startIntro();
+    } else if (phase === 'menu' || phase === 'carSelect' || phase === 'multiplayerLobby') {
       this.showcaseGroup.visible = true;
       this.clearRacers();
       soundEngine.updateEngine(0, false, false);
     } else {
       this.showcaseGroup.visible = false;
+    }
+  }
+
+  public startIntro() {
+    this.phase = 'intro';
+    this.introElapsed = 0;
+    this.showcaseOrbitYaw = 0.65;
+    this.showcaseOrbitPitch = 0.34;
+    this.showcaseZoom = 10.5;
+    this.showcaseGroup.visible = true;
+    this.speedParticles.visible = false;
+    soundEngine.updateEngine(0, false, false);
+    this.prepareIntroDemoRacers();
+
+    const lead = this.racers[0];
+    if (lead) {
+      this.track.sampleAt((lead.t + 0.025) % 1, _sample);
+      this.cameraPos
+        .copy(_sample.point)
+        .addScaledVector(_sample.up, 16)
+        .addScaledVector(_sample.right, 10);
+      this.track.sampleAt(lead.t, _sample);
+      this.cameraLook.copy(_sample.point).addScaledVector(_sample.up, 1.5);
+      this.camera.position.copy(this.cameraPos);
+      this.camera.lookAt(this.cameraLook);
+    }
+  }
+
+  private prepareIntroDemoRacers() {
+    this.clearRacers();
+    const demoSlots = [
+      { t: 0.962, lateral: -3.0, speed: 74 },
+      { t: 0.955, lateral: 2.8, speed: 75 },
+      { t: 0.948, lateral: -2.2, speed: 73 },
+      { t: 0.941, lateral: 3.4, speed: 76 },
+    ];
+    for (let i = 0; i < 4; i++) {
+      const carCfg = CARS[i % CARS.length];
+      const charCfg = CHARACTERS[i % CHARACTERS.length];
+      const mesh = buildSportsCar(carCfg, this.isSoftwareGl, charCfg);
+      this.scene.add(mesh.group);
+      const slot = demoSlots[i];
+      this.racers.push({
+        id: `intro-${i}`,
+        name: charCfg.name,
+        isPlayer: i === 0,
+        isRemote: false,
+        isAi: true,
+        car: carCfg,
+        character: charCfg,
+        mesh,
+        t: slot.t,
+        prevT: slot.t,
+        targetT: slot.t,
+        lap: 1,
+        totalProgress: slot.t,
+        lateral: slot.lateral,
+        lateralVel: 0,
+        targetLateral: slot.lateral,
+        speed: slot.speed,
+        targetSpeed: slot.speed,
+        boostTimer: 10,
+        boostPower: 18,
+        slowTimer: 0,
+        aiSkill: 1,
+        aiLaneTimer: 1.5 + i * 0.4,
+        aiSurgeTimer: 3,
+        remoteSteerInput: 0,
+        remoteNitroActive: false,
+        remoteStopped: false,
+        wheelAngle: 0,
+        finished: false,
+        finishTimeMs: 0,
+      });
     }
   }
 
@@ -796,6 +875,7 @@ export class RaceEngine {
   private snapCameraBehindPlayer() {
     this.countdownElapsed = 0;
     this.finishOrbitAngle = 0;
+    this.nitroShakeIntensity = 0;
     this.racers.forEach((r) => this.syncRacerTransform(r, 0, 0));
     const player = this.getPlayer();
     if (player) {
@@ -909,7 +989,13 @@ export class RaceEngine {
 
       const delta = Math.min(this.clock.getDelta(), 0.05);
 
-      if (this.phase === 'menu' || this.phase === 'carSelect' || this.phase === 'multiplayerLobby') {
+      if (this.phase === 'intro') {
+        this.updateIntro(delta);
+      } else if (
+        this.phase === 'menu' ||
+        this.phase === 'carSelect' ||
+        this.phase === 'multiplayerLobby'
+      ) {
         this.updateShowcase(delta);
       } else {
         this.updateRace(delta);
@@ -989,6 +1075,113 @@ export class RaceEngine {
 
     this.cameraPos.lerp(_camDesired, 1 - Math.exp(-6.5 * delta));
     this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-7.5 * delta));
+    this.camera.position.copy(this.cameraPos);
+    _upTarget.set(0, 1, 0);
+    this.camera.up.copy(_upTarget);
+    this.camera.lookAt(this.cameraLook);
+  }
+
+  private updateIntro(delta: number) {
+    this.introElapsed += delta;
+    this.showcaseAngle += delta * 0.75;
+
+    // Animate showcase car & driver heroically on the podium
+    if (this.showcaseCar) {
+      this.showcaseCar.group.rotation.y = Math.sin(this.showcaseAngle * 0.4) * 0.28;
+    }
+    if (this.showcaseCharacter) {
+      this.showcaseCharacter.headGroup.rotation.y =
+        Math.sin(this.showcaseAngle * 2.2) * 0.25;
+      if (this.showcaseCharacter.rightArmPivot) {
+        this.showcaseCharacter.rightArmPivot.rotation.z =
+          0.35 + Math.sin(this.showcaseAngle * 4.0) * 0.16;
+      }
+    }
+
+    // Advance 4 demo cars down the neon track with nitro flames
+    const maxLateral = this.track.roadHalfWidth - 2.0;
+    for (let i = 0; i < this.racers.length; i++) {
+      const r = this.racers[i];
+      r.aiLaneTimer -= delta;
+      if (r.aiLaneTimer <= 0) {
+        r.aiLaneTimer = 1.2 + Math.random() * 1.4;
+        r.targetLateral = (Math.random() * 2 - 1) * (maxLateral * 0.72);
+      }
+      const steerInput = THREE.MathUtils.clamp(
+        (r.targetLateral - r.lateral) * 0.4,
+        -1,
+        1
+      );
+      r.lateral = THREE.MathUtils.damp(r.lateral, r.targetLateral, 2.6, delta);
+      r.t = (r.t + (r.speed * delta) / this.track.totalLength) % 1;
+      this.syncRacerTransform(r, steerInput, 1.55, delta);
+    }
+
+    const lead = this.racers[0];
+    let targetFov = 65;
+
+    if (this.introElapsed < 2.2 && lead) {
+      // Act 1: Aerial tracking shot sweeping ahead of the 4-car pack under the start gantry
+      const p = THREE.MathUtils.clamp(this.introElapsed / 2.2, 0, 1);
+      this.track.sampleAt((lead.t + 0.022) % 1, _sampleAhead);
+      this.track.sampleAt(lead.t, _sample);
+      _camDesired
+        .copy(_sampleAhead.point)
+        .addScaledVector(_sampleAhead.right, THREE.MathUtils.lerp(11, -7, p))
+        .addScaledVector(_sampleAhead.up, THREE.MathUtils.lerp(14, 5.5, p));
+      _camLookDesired
+        .copy(_sample.point)
+        .addScaledVector(_sample.up, 1.2);
+      targetFov = 68;
+      this.cameraPos.lerp(_camDesired, 1 - Math.exp(-5.0 * delta));
+      this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-7.5 * delta));
+    } else if (this.introElapsed < 4.3 && lead) {
+      // Act 2: Low-slung roadside pass alongside the charging cars, tilting toward showcase podium
+      const p = THREE.MathUtils.clamp((this.introElapsed - 2.2) / 2.1, 0, 1);
+      this.track.sampleAt(lead.t, _sample);
+      _camDesired
+        .copy(_sample.point)
+        .addScaledVector(_sample.right, THREE.MathUtils.lerp(-9.5, -13.5, p))
+        .addScaledVector(_sample.tangent, THREE.MathUtils.lerp(-5, 9, p))
+        .addScaledVector(_sample.up, THREE.MathUtils.lerp(2.2, 4.8, p));
+      _camLookDesired
+        .copy(_sample.point)
+        .lerp(this.showcaseGroup.position, p * 0.72)
+        .addScaledVector(_sample.up, 1.1);
+      targetFov = THREE.MathUtils.lerp(72, 64, p);
+      this.cameraPos.lerp(_camDesired, 1 - Math.exp(-5.5 * delta));
+      this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-6.5 * delta));
+    } else {
+      // Act 3: Sweeping hero reveal around Scientist Yarra & car, matching MainMenu camera
+      const p = THREE.MathUtils.clamp((this.introElapsed - 4.3) / 1.9, 0, 1);
+      const smoothP = p * p * (3 - 2 * p);
+      const yaw = THREE.MathUtils.lerp(-1.1, this.showcaseOrbitYaw, smoothP);
+      const pitch = THREE.MathUtils.lerp(0.18, this.showcaseOrbitPitch, smoothP);
+      const zoom = THREE.MathUtils.lerp(7.8, this.showcaseZoom, smoothP);
+      const horizDist = Math.cos(pitch) * zoom;
+      const vertHeight = 1.1 + Math.sin(pitch) * zoom;
+
+      _camDesired.set(
+        this.showcaseGroup.position.x + Math.cos(yaw) * horizDist,
+        this.showcaseGroup.position.y + vertHeight,
+        this.showcaseGroup.position.z + Math.sin(yaw) * horizDist
+      );
+      _camLookDesired.set(
+        this.showcaseGroup.position.x + 0.45,
+        this.showcaseGroup.position.y + 0.9,
+        this.showcaseGroup.position.z
+      );
+      targetFov = 62;
+      this.cameraPos.lerp(_camDesired, 1 - Math.exp(-6.0 * delta));
+      this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-7.0 * delta));
+    }
+
+    this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 5, delta);
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
     this.camera.position.copy(this.cameraPos);
     _upTarget.set(0, 1, 0);
     this.camera.up.copy(_upTarget);
@@ -1508,21 +1701,48 @@ export class RaceEngine {
       }
     }
 
-    // Subtle speed rumble when nitro/super-nitro is active & impact shake on stop trigger
-    if (this.phase === 'racing') {
-      if (player.slowTimer > 29.4) {
-        this.cameraPos.x += (Math.random() - 0.5) * 0.16;
-        this.cameraPos.y += (Math.random() - 0.5) * 0.16;
-      } else if (this.isSuperNitroActive) {
-        this.cameraPos.x += (Math.random() - 0.5) * 0.045;
-        this.cameraPos.y += (Math.random() - 0.5) * 0.035;
-      }
-    }
+    // Compute transient nitrodrive / impact camera shake without corrupting damped cameraPos/cameraLook
+    const targetShake =
+      this.phase === 'racing'
+        ? player.slowTimer > 29.4
+          ? 0.42
+          : this.isSuperNitroActive
+            ? 0.34
+            : nitroOn
+              ? 0.18
+              : 0
+        : 0;
+    const shakeLambda = targetShake > this.nitroShakeIntensity ? 18 : 10;
+    this.nitroShakeIntensity = THREE.MathUtils.damp(
+      this.nitroShakeIntensity,
+      targetShake,
+      shakeLambda,
+      delta
+    );
+    this.shakeTime += delta * (this.isSuperNitroActive ? 54 : 42);
 
     this.camera.position.copy(this.cameraPos);
+    _camDesired.copy(this.cameraLook);
+
+    let shakeRoll = 0;
+    if (this.nitroShakeIntensity > 0.004) {
+      const modeScale = this.cameraMode === 'hood' ? 0.55 : 1.0;
+      const amp = this.nitroShakeIntensity * modeScale;
+      const waveX =
+        Math.sin(this.shakeTime * 1.13) * 0.55 + (Math.random() - 0.5) * 0.9;
+      const waveY =
+        Math.cos(this.shakeTime * 1.47) * 0.55 + (Math.random() - 0.5) * 0.9;
+
+      this.camera.position.addScaledVector(_sample.right, waveX * amp);
+      this.camera.position.addScaledVector(_sample.up, waveY * amp * 0.85);
+      _camDesired.addScaledVector(_sample.right, waveX * amp * 0.45);
+      _camDesired.addScaledVector(_sample.up, waveY * amp * 0.4);
+      shakeRoll = waveX * amp * 0.032;
+    }
+
     _upTarget.set(0, 1, 0);
     this.camera.up.copy(_upTarget);
-    this.camera.lookAt(this.cameraLook);
+    this.camera.lookAt(_camDesired);
 
     // Dynamic FOV widening with speed/nitro & camera preset
     const baseModeFov =
@@ -1541,7 +1761,7 @@ export class RaceEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    // Dynamic camera roll when steering
+    // Dynamic camera roll when steering + high-frequency nitro tremor
     const steerRoll =
       this.phase === 'racing'
         ? (this.keys.left || this.touchControls.left ? -1 : 0) +
@@ -1549,7 +1769,7 @@ export class RaceEngine {
         : 0;
     const rollAmt = this.cameraMode === 'hood' ? 0.045 : 0.036;
     this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, steerRoll * rollAmt, 6.5, delta);
-    this.camera.rotateZ(this.cameraRoll);
+    this.camera.rotateZ(this.cameraRoll + shakeRoll);
   }
 
   private updateSpeedParticles(

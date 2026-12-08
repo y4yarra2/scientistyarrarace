@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { CarSelect } from './components/CarSelect';
+import { IntroSequence } from './components/IntroSequence';
 import { MainMenu } from './components/MainMenu';
 import { MultiplayerLobby } from './components/MultiplayerLobby';
 import { RaceHUD } from './components/RaceHUD';
@@ -49,12 +50,19 @@ function getInitialPlayerName(): string {
   return sessionStorage.getItem('syr_player_name') || 'Scientist Yarra';
 }
 
+function hasRoomInviteInUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const code = new URLSearchParams(window.location.search).get('room')?.trim();
+  return Boolean(code && code.length >= 4);
+}
+
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RaceEngine | null>(null);
 
-  const [phase, setPhase] = useState<GamePhase>('menu');
-  const phaseRef = useRef<GamePhase>('menu');
+  const initialPhase: GamePhase = hasRoomInviteInUrl() ? 'multiplayerLobby' : 'intro';
+  const [phase, setPhase] = useState<GamePhase>(initialPhase);
+  const phaseRef = useRef<GamePhase>(initialPhase);
   const [raceMode, setRaceMode] = useState<RaceMode>('solo');
   const raceModeRef = useRef<RaceMode>('solo');
 
@@ -105,7 +113,9 @@ export default function App() {
   useEffect(() => {
     phaseRef.current = phase;
     soundEngine.setMusicIntensity(
-      phase === 'countdown' || phase === 'racing' ? 'race' : 'menu'
+      phase === 'intro' || phase === 'countdown' || phase === 'racing'
+        ? 'race'
+        : 'menu'
     );
   }, [phase]);
 
@@ -195,6 +205,9 @@ export default function App() {
     });
 
     engineRef.current = engine;
+    if (phaseRef.current === 'intro') {
+      engine.setPhase('intro');
+    }
 
     return () => {
       clearScheduledTimers();
@@ -369,6 +382,21 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  const handleIntroComplete = useCallback(() => {
+    if (phaseRef.current !== 'intro') return;
+    soundEngine.playClick();
+    setPhase('menu');
+    engineRef.current?.setPhase('menu');
+  }, []);
+
+  const handleReplayIntro = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.startMusic();
+    soundEngine.playIntroStinger();
+    setPhase('intro');
+    engineRef.current?.setPhase('intro');
   }, []);
 
   const handleGoToCarSelect = useCallback(() => {
@@ -643,10 +671,21 @@ export default function App() {
         </div>
       )}
 
+      {phase === 'intro' && (
+        <IntroSequence
+          onComplete={handleIntroComplete}
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={toggleMusicMute}
+          onToggleSfx={toggleSfxMute}
+        />
+      )}
+
       {phase === 'menu' && (
         <MainMenu
           onPlaySolo={handleGoToCarSelect}
           onPlayMultiplayer={handleGoToMultiplayer}
+          onReplayIntro={handleReplayIntro}
           musicMuted={musicMuted}
           sfxMuted={sfxMuted}
           onToggleMusic={toggleMusicMute}
