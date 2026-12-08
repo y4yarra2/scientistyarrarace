@@ -1,7 +1,8 @@
-import { ArrowLeft, Flag, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Flag } from 'lucide-react';
 import { CARS } from '../data/cars';
 import { CHARACTERS } from '../data/characters';
 import { CarConfig, CharacterConfig } from '../types/game';
+import { AudioControls } from './AudioControls';
 
 interface CarSelectProps {
   selectedCar: CarConfig;
@@ -12,8 +13,10 @@ interface CarSelectProps {
   onChangeLaps: (laps: number) => void;
   onStartRace: () => void;
   onBack: () => void;
-  muted: boolean;
-  onToggleMute: () => void;
+  musicMuted: boolean;
+  sfxMuted: boolean;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
 }
 
 function HelmetBadge({ character }: { character: CharacterConfig }) {
@@ -56,8 +59,10 @@ export function CarSelect({
   onChangeLaps,
   onStartRace,
   onBack,
-  muted,
-  onToggleMute,
+  musicMuted,
+  sfxMuted,
+  onToggleMusic,
+  onToggleSfx,
 }: CarSelectProps) {
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-4 md:p-7">
@@ -72,15 +77,12 @@ export function CarSelect({
           <span>Back</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-          className="pointer-events-auto flex h-11 items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/90 px-4 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-500/60 hover:text-white"
-        >
-          {muted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-cyan-400" />}
-          <span>{muted ? 'Muted' : 'Sound On'}</span>
-        </button>
+        <AudioControls
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={onToggleMusic}
+          onToggleSfx={onToggleSfx}
+        />
       </div>
 
       {/* Left Garage Panel (right side stays open for 3D character + car) */}

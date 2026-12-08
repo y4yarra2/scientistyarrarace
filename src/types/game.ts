@@ -65,6 +65,8 @@ export type GamePhase =
 
 export type RaceMode = 'solo' | 'multiplayer';
 
+export type CameraMode = 'chase' | 'action' | 'hood' | 'drone';
+
 export interface MultiplayerPlayerInfo {
   clientId: string;
   name: string;

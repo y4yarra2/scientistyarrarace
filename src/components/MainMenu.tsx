@@ -1,17 +1,22 @@
-import { Play, Users, Volume2, VolumeX, Zap, HelpCircle, Trophy } from 'lucide-react';
+import { Play, Users, Zap, HelpCircle, Trophy } from 'lucide-react';
+import { AudioControls } from './AudioControls';
 
 interface MainMenuProps {
   onPlaySolo: () => void;
   onPlayMultiplayer: () => void;
-  muted: boolean;
-  onToggleMute: () => void;
+  musicMuted: boolean;
+  sfxMuted: boolean;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
 }
 
 export function MainMenu({
   onPlaySolo,
   onPlayMultiplayer,
-  muted,
-  onToggleMute,
+  musicMuted,
+  sfxMuted,
+  onToggleMusic,
+  onToggleSfx,
 }: MainMenuProps) {
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-6 md:p-10">
@@ -27,15 +32,12 @@ export function MainMenu({
           <span className="text-slate-400">3D Arcade Trivia Racing</span>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-          className="pointer-events-auto flex h-11 items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/90 px-4 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-500/60 hover:text-white focus-visible:outline-2 focus-visible:outline-cyan-400"
-        >
-          {muted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-cyan-400" />}
-          <span>{muted ? 'Muted' : 'Sound On'}</span>
-        </button>
+        <AudioControls
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={onToggleMusic}
+          onToggleSfx={onToggleSfx}
+        />
       </div>
 
       {/* Main Left Hero Panel (leaves 3D showcase car clear on right/center) */}

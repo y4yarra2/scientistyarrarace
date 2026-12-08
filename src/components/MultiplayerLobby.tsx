@@ -9,8 +9,6 @@ import {
   Plus,
   RefreshCw,
   Users,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { CARS } from '../data/cars';
 import { CHARACTERS } from '../data/characters';
@@ -20,6 +18,7 @@ import {
   PublicRoomSummary,
   RoomStateSnapshot,
 } from '../types/game';
+import { AudioControls } from './AudioControls';
 
 interface MultiplayerLobbyProps {
   connected: boolean;
@@ -41,8 +40,10 @@ interface MultiplayerLobbyProps {
   onStartRace: () => void;
   onRefreshRooms: () => void;
   onBack: () => void;
-  muted: boolean;
-  onToggleMute: () => void;
+  musicMuted: boolean;
+  sfxMuted: boolean;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
 }
 
 export function MultiplayerLobby({
@@ -65,8 +66,10 @@ export function MultiplayerLobby({
   onStartRace,
   onRefreshRooms,
   onBack,
-  muted,
-  onToggleMute,
+  musicMuted,
+  sfxMuted,
+  onToggleMusic,
+  onToggleSfx,
 }: MultiplayerLobbyProps) {
   const [joinCode, setJoinCode] = useState('');
   const [createLaps, setCreateLaps] = useState(3);
@@ -108,15 +111,12 @@ export function MultiplayerLobby({
           <div className="pointer-events-auto rounded-lg border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 text-xs font-medium text-slate-300">
             {connected ? 'Live Server Connected' : 'Connecting to Server...'}
           </div>
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="pointer-events-auto flex h-11 items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/90 px-4 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-500/60 hover:text-white"
-          >
-            {muted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-cyan-400" />}
-            <span className="hidden sm:inline">{muted ? 'Muted' : 'Sound On'}</span>
-          </button>
+          <AudioControls
+            musicMuted={musicMuted}
+            sfxMuted={sfxMuted}
+            onToggleMusic={onToggleMusic}
+            onToggleSfx={onToggleSfx}
+          />
         </div>
       </div>
 

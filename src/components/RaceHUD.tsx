@@ -1,13 +1,13 @@
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Flame,
   LogOut,
-  Volume2,
-  VolumeX,
   Zap,
 } from 'lucide-react';
 import {
+  CameraMode,
   CharacterConfig,
   GamePhase,
   QuizFeedback,
@@ -15,6 +15,7 @@ import {
   RaceTelemetry,
   ScienceQuestion,
 } from '../types/game';
+import { AudioControls } from './AudioControls';
 
 interface RaceHUDProps {
   phase: GamePhase;
@@ -29,12 +30,23 @@ interface RaceHUDProps {
   feedback: QuizFeedback | null;
   lapToast: string | null;
   playerEventBanner?: string | null;
-  muted: boolean;
-  onToggleMute: () => void;
+  cameraMode: CameraMode;
+  onCycleCamera: () => void;
+  musicMuted: boolean;
+  sfxMuted: boolean;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
   onAnswer: (optionIndex: number) => void;
   onTouchControl: (control: 'left' | 'right' | 'nitro', active: boolean) => void;
   onExitToMenu: () => void;
 }
+
+const CAMERA_LABELS: Record<CameraMode, string> = {
+  chase: 'Chase',
+  action: 'Close',
+  hood: 'Hood',
+  drone: 'Drone',
+};
 
 function formatTime(ms: number): string {
   const totalSec = Math.max(0, ms / 1000);
@@ -66,8 +78,12 @@ export function RaceHUD({
   feedback,
   lapToast,
   playerEventBanner,
-  muted,
-  onToggleMute,
+  cameraMode,
+  onCycleCamera,
+  musicMuted,
+  sfxMuted,
+  onToggleMusic,
+  onToggleSfx,
   onAnswer,
   onTouchControl,
   onExitToMenu,
@@ -118,16 +134,25 @@ export function RaceHUD({
             </div>
           </div>
 
-          {/* Mobile compact audio & exit buttons */}
+          {/* Mobile compact camera, audio & exit buttons */}
           <div className="flex items-center gap-1.5 lg:hidden">
             <button
               type="button"
-              onClick={onToggleMute}
-              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200"
+              onClick={onCycleCamera}
+              aria-label={`Camera: ${CAMERA_LABELS[cameraMode]}`}
+              title={`Camera: ${CAMERA_LABELS[cameraMode]} (C)`}
+              className="flex h-10 items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-xs font-medium text-cyan-300"
             >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-cyan-400" />}
+              <Camera className="h-4 w-4" />
+              <span>{CAMERA_LABELS[cameraMode]}</span>
             </button>
+            <AudioControls
+              musicMuted={musicMuted}
+              sfxMuted={sfxMuted}
+              onToggleMusic={onToggleMusic}
+              onToggleSfx={onToggleSfx}
+              compact
+            />
             <button
               type="button"
               onClick={onExitToMenu}
@@ -232,17 +257,23 @@ export function RaceHUD({
           </div>
         )}
 
-        {/* Top-Right: Desktop Audio & Exit */}
+        {/* Top-Right: Desktop Camera, Audio & Exit */}
         <div className="pointer-events-auto hidden items-center gap-2 lg:flex">
           <button
             type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="flex h-11 items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/88 px-3.5 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-500/60 hover:text-white"
+            onClick={onCycleCamera}
+            title="Switch Camera View (C)"
+            className="flex h-11 items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/88 px-3.5 text-sm font-medium text-cyan-300 transition-colors hover:border-cyan-500/60 hover:text-white"
           >
-            {muted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-cyan-400" />}
-            <span>{muted ? 'Muted' : 'Audio'}</span>
+            <Camera className="h-4 w-4" />
+            <span>Cam: {CAMERA_LABELS[cameraMode]}</span>
           </button>
+          <AudioControls
+            musicMuted={musicMuted}
+            sfxMuted={sfxMuted}
+            onToggleMusic={onToggleMusic}
+            onToggleSfx={onToggleSfx}
+          />
           <button
             type="button"
             onClick={onExitToMenu}
@@ -409,7 +440,7 @@ export function RaceHUD({
         {/* Bottom-Right: Responsive Touch & Click Controls + Keyboard Hint */}
         <div className="pointer-events-auto flex items-center gap-2">
           <div className="mr-2 hidden text-right text-xs text-slate-400 md:block">
-            <div>Steer: A / D or Arrow Keys</div>
+            <div>Steer: A / D or Arrow Keys · Cam: C</div>
             <div>Nitro: Spacebar · Quiz: 1–4</div>
           </div>
 

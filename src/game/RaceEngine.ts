@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AI_DRIVERS, CARS } from '../data/cars';
 import { CHARACTERS } from '../data/characters';
 import {
+  CameraMode,
   CarConfig,
   CharacterConfig,
   GamePhase,
@@ -68,10 +69,17 @@ export interface RaceEngineCallbacks {
   onLapComplete: (newLap: number, totalLaps: number) => void;
   onRaceFinish: (finalTelemetry: RaceTelemetry) => void;
   onLocalStateEmit?: (state: LocalPlayerNetState) => void;
+  onCameraModeChange?: (mode: CameraMode) => void;
   onContextLost: (lost: boolean) => void;
 }
 
 const _sample: TrackSample = {
+  point: new THREE.Vector3(),
+  tangent: new THREE.Vector3(),
+  right: new THREE.Vector3(),
+  up: new THREE.Vector3(),
+};
+const _sampleAhead: TrackSample = {
   point: new THREE.Vector3(),
   tangent: new THREE.Vector3(),
   right: new THREE.Vector3(),
@@ -150,6 +158,19 @@ export class RaceEngine {
   private cameraLook = new THREE.Vector3(0, 1, 10);
   private currentFov = 62;
   private cameraRoll = 0;
+  private cameraMode: CameraMode = 'chase';
+  private countdownElapsed = 0;
+  private finishOrbitAngle = 0;
+  private showcaseOrbitYaw = 0.65;
+  private showcaseOrbitPitch = 0.34;
+  private showcaseZoom = 10.5;
+  private raceOrbitYaw = 0;
+  private raceOrbitPitch = 0;
+  private raceZoomOffset = 0;
+  private raceOrbitIdleTimer = 0;
+  private isDraggingOrbit = false;
+  private dragLastX = 0;
+  private dragLastY = 0;
   private lastNitroSoundTime = 0;
 
   constructor(container: HTMLElement, callbacks: RaceEngineCallbacks) {
@@ -317,6 +338,12 @@ export class RaceEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('wheel', this.handleWheel, {
+      passive: true,
+    });
 
     this.clock.start();
     this.startLoop();
@@ -331,6 +358,72 @@ export class RaceEngine {
     this.callbacks.onContextLost(false);
   };
 
+  private handlePointerDown = (e: PointerEvent) => {
+    if (
+      this.phase === 'menu' ||
+      this.phase === 'carSelect' ||
+      this.phase === 'multiplayerLobby' ||
+      this.phase === 'racing'
+    ) {
+      this.isDraggingOrbit = true;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+    }
+  };
+
+  private handlePointerMove = (e: PointerEvent) => {
+    if (!this.isDraggingOrbit) return;
+    const dx = e.clientX - this.dragLastX;
+    const dy = e.clientY - this.dragLastY;
+    this.dragLastX = e.clientX;
+    this.dragLastY = e.clientY;
+
+    if (this.phase === 'racing') {
+      this.raceOrbitYaw = THREE.MathUtils.clamp(
+        this.raceOrbitYaw - dx * 0.008,
+        -Math.PI,
+        Math.PI
+      );
+      this.raceOrbitPitch = THREE.MathUtils.clamp(
+        this.raceOrbitPitch + dy * 0.005,
+        -0.18,
+        0.75
+      );
+      this.raceOrbitIdleTimer = 1.8;
+    } else {
+      this.showcaseOrbitYaw -= dx * 0.008;
+      this.showcaseOrbitPitch = THREE.MathUtils.clamp(
+        this.showcaseOrbitPitch + dy * 0.005,
+        0.14,
+        0.85
+      );
+    }
+  };
+
+  private handlePointerUp = () => {
+    this.isDraggingOrbit = false;
+  };
+
+  private handleWheel = (e: WheelEvent) => {
+    if (this.phase === 'racing') {
+      this.raceZoomOffset = THREE.MathUtils.clamp(
+        this.raceZoomOffset + e.deltaY * 0.008,
+        -3.5,
+        7.0
+      );
+    } else if (
+      this.phase === 'menu' ||
+      this.phase === 'carSelect' ||
+      this.phase === 'multiplayerLobby'
+    ) {
+      this.showcaseZoom = THREE.MathUtils.clamp(
+        this.showcaseZoom + e.deltaY * 0.008,
+        6.8,
+        15.0
+      );
+    }
+  };
+
   private handleResize = () => {
     if (this.disposed) return;
     const width = this.container.clientWidth || window.innerWidth;
@@ -340,11 +433,24 @@ export class RaceEngine {
     this.renderer.setSize(width, height);
   };
 
+  private isInputFocused(): boolean {
+    const el = document.activeElement;
+    return (
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement ||
+      (el instanceof HTMLElement && el.isContentEditable)
+    );
+  }
+
   private handleKeyDown = (e: KeyboardEvent) => {
+    if (this.isInputFocused()) return;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') this.keys.right = true;
     if (e.code === 'ArrowUp' || e.code === 'KeyW') this.keys.up = true;
     if (e.code === 'ArrowDown' || e.code === 'KeyS') this.keys.down = true;
+    if (e.code === 'KeyC' && (this.phase === 'racing' || this.phase === 'countdown')) {
+      this.cycleCameraMode();
+    }
     if (e.code === 'Space') {
       if (this.phase === 'racing') {
         e.preventDefault();
@@ -360,6 +466,21 @@ export class RaceEngine {
     if (e.code === 'ArrowDown' || e.code === 'KeyS') this.keys.down = false;
     if (e.code === 'Space') this.keys.nitro = false;
   };
+
+  public cycleCameraMode(): CameraMode {
+    const order: CameraMode[] = ['chase', 'action', 'hood', 'drone'];
+    const next = order[(order.indexOf(this.cameraMode) + 1) % order.length];
+    this.cameraMode = next;
+    this.raceOrbitYaw = 0;
+    this.raceOrbitPitch = 0;
+    this.raceZoomOffset = 0;
+    this.callbacks.onCameraModeChange?.(next);
+    return next;
+  }
+
+  public getCameraMode(): CameraMode {
+    return this.cameraMode;
+  }
 
   public setTouchControl(control: 'left' | 'right' | 'nitro', active: boolean) {
     this.touchControls[control] = active;
@@ -673,6 +794,8 @@ export class RaceEngine {
   }
 
   private snapCameraBehindPlayer() {
+    this.countdownElapsed = 0;
+    this.finishOrbitAngle = 0;
     this.racers.forEach((r) => this.syncRacerTransform(r, 0, 0));
     const player = this.getPlayer();
     if (player) {
@@ -680,13 +803,15 @@ export class RaceEngine {
       _worldPos
         .copy(_sample.point)
         .addScaledVector(_sample.right, player.lateral);
+      // Start countdown from an angled front-quarter hero view so it sweeps behind the car
       this.cameraPos
         .copy(_worldPos)
-        .addScaledVector(_sample.tangent, -11.5)
-        .addScaledVector(_sample.up, 4.6);
+        .addScaledVector(_sample.tangent, 12.5)
+        .addScaledVector(_sample.right, 9.5)
+        .addScaledVector(_sample.up, 5.2);
       this.cameraLook
         .copy(_worldPos)
-        .addScaledVector(_sample.tangent, 12);
+        .addScaledVector(_sample.up, 1.1);
       this.camera.position.copy(this.cameraPos);
       this.camera.lookAt(this.cameraLook);
     }
@@ -824,9 +949,13 @@ export class RaceEngine {
   }
 
   private updateShowcase(delta: number) {
-    this.showcaseAngle += delta * 0.45;
+    this.showcaseAngle += delta * 0.55;
+    if (!this.isDraggingOrbit) {
+      this.showcaseOrbitYaw += delta * 0.28;
+    }
+
     if (this.showcaseCar) {
-      this.showcaseCar.group.rotation.y = this.showcaseAngle * 0.5;
+      this.showcaseCar.group.rotation.y = Math.sin(this.showcaseAngle * 0.35) * 0.25;
     }
     if (this.showcaseCharacter) {
       this.showcaseCharacter.headGroup.rotation.y =
@@ -837,36 +966,32 @@ export class RaceEngine {
       }
     }
 
-    if (this.phase === 'menu' || this.phase === 'carSelect' || this.phase === 'multiplayerLobby') {
-      // Sweeping orbital view showcasing car + character & futuristic skyline
-      const r = 10.5;
-      _camDesired.set(
-        this.showcaseGroup.position.x + Math.cos(this.showcaseAngle * 0.4) * r,
-        this.showcaseGroup.position.y + 3.6,
-        this.showcaseGroup.position.z + Math.sin(this.showcaseAngle * 0.4) * r
-      );
-      _camLookDesired.set(
-        this.showcaseGroup.position.x + 1.0,
-        this.showcaseGroup.position.y + 0.9,
-        this.showcaseGroup.position.z
-      );
-    } else {
-      // Garage close-up framing (slightly offset right so left panel doesn't cover car & character)
-      _camDesired.set(
-        this.showcaseGroup.position.x + 5.8,
-        this.showcaseGroup.position.y + 2.35,
-        this.showcaseGroup.position.z + 7.2
-      );
-      _camLookDesired.set(
-        this.showcaseGroup.position.x - 1.1,
-        this.showcaseGroup.position.y + 0.8,
-        this.showcaseGroup.position.z
-      );
-    }
+    const baseZoom =
+      this.phase === 'carSelect' || this.phase === 'multiplayerLobby'
+        ? Math.min(this.showcaseZoom, 9.6)
+        : this.showcaseZoom;
+    const horizDist = Math.cos(this.showcaseOrbitPitch) * baseZoom;
+    const vertHeight = 1.1 + Math.sin(this.showcaseOrbitPitch) * baseZoom;
 
-    this.cameraPos.lerp(_camDesired, 1 - Math.exp(-5 * delta));
-    this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-6 * delta));
+    _camDesired.set(
+      this.showcaseGroup.position.x + Math.cos(this.showcaseOrbitYaw) * horizDist,
+      this.showcaseGroup.position.y + vertHeight,
+      this.showcaseGroup.position.z + Math.sin(this.showcaseOrbitYaw) * horizDist
+    );
+    _camLookDesired.set(
+      this.showcaseGroup.position.x +
+        (this.phase === 'menu' || this.phase === 'carSelect' || this.phase === 'multiplayerLobby'
+          ? 0.45
+          : 0),
+      this.showcaseGroup.position.y + 0.9,
+      this.showcaseGroup.position.z
+    );
+
+    this.cameraPos.lerp(_camDesired, 1 - Math.exp(-6.5 * delta));
+    this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-7.5 * delta));
     this.camera.position.copy(this.cameraPos);
+    _upTarget.set(0, 1, 0);
+    this.camera.up.copy(_upTarget);
     this.camera.lookAt(this.cameraLook);
   }
 
@@ -981,7 +1106,7 @@ export class RaceEngine {
                   r.boostPower = Math.max(r.boostPower, 18);
                   this.nitroEnergy = Math.min(100, this.nitroEnergy + 14);
                   this.boostPadCooldown = 1.5;
-                  soundEngine.playNitro(false);
+                  soundEngine.playBoostPad();
                   break;
                 }
               }
@@ -1030,9 +1155,15 @@ export class RaceEngine {
           );
           r.lateral += r.lateralVel * delta;
           if (r.lateral < -maxLateral) {
+            if (r.isPlayer && r.lateralVel < -3.2) {
+              soundEngine.playBump();
+            }
             r.lateral = -maxLateral;
             r.lateralVel = Math.max(0, r.lateralVel);
           } else if (r.lateral > maxLateral) {
+            if (r.isPlayer && r.lateralVel > 3.2) {
+              soundEngine.playBump();
+            }
             r.lateral = maxLateral;
             r.lateralVel = Math.min(0, r.lateralVel);
           }
@@ -1229,30 +1360,163 @@ export class RaceEngine {
     delta: number
   ) {
     this.track.sampleAt(player.t, _sample);
+    this.track.sampleAt((player.t + 0.014) % 1, _sampleAhead);
     _worldPos
       .copy(_sample.point)
       .addScaledVector(_sample.right, player.lateral);
 
-    const distBack = this.isSuperNitroActive ? 11.4 : nitroOn ? 10.7 : 9.8;
-    const heightUp = 3.9;
+    if (this.phase === 'countdown') {
+      // Dramatic sweeping grid fly-by during 3, 2, 1 countdown
+      this.countdownElapsed += delta;
+      const progress = THREE.MathUtils.clamp(this.countdownElapsed / 2.6, 0, 1);
+      const angle = THREE.MathUtils.lerp(0.65, Math.PI, progress * progress * (3 - 2 * progress));
+      const radius = THREE.MathUtils.lerp(13.5, 9.8, progress);
+      const height = THREE.MathUtils.lerp(5.2, 3.9, progress);
 
-    _camDesired
-      .copy(_worldPos)
-      .addScaledVector(_sample.tangent, -distBack)
-      .addScaledVector(_sample.up, heightUp);
+      _camDesired
+        .copy(_worldPos)
+        .addScaledVector(_sample.tangent, Math.cos(angle) * radius)
+        .addScaledVector(_sample.right, Math.sin(angle) * radius)
+        .addScaledVector(_sample.up, height);
 
-    _camLookDesired
-      .copy(_worldPos)
-      .addScaledVector(_sample.tangent, 16)
-      .addScaledVector(_sample.up, 1.35);
+      _camLookDesired
+        .copy(_worldPos)
+        .addScaledVector(_sample.tangent, progress * 14)
+        .addScaledVector(_sample.up, 1.2);
 
-    this.cameraPos.lerp(_camDesired, 1 - Math.exp(-8.5 * delta));
-    this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-11 * delta));
+      this.cameraPos.lerp(_camDesired, 1 - Math.exp(-5.5 * delta));
+      this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-7 * delta));
+    } else if (this.phase === 'finished') {
+      // Celebratory 360-degree victory orbit around the player's coasting car
+      this.finishOrbitAngle += delta * 0.72;
+      const radius = 10.5;
+      _camDesired
+        .copy(_worldPos)
+        .addScaledVector(_sample.tangent, Math.cos(this.finishOrbitAngle) * radius)
+        .addScaledVector(_sample.right, Math.sin(this.finishOrbitAngle) * radius)
+        .addScaledVector(_sample.up, 3.8 + Math.sin(this.finishOrbitAngle * 2) * 0.45);
 
-    // Brief impact shake right when penalty triggers
-    if (player.slowTimer > 29.4 && this.phase === 'racing') {
-      this.cameraPos.x += (Math.random() - 0.5) * 0.14;
-      this.cameraPos.y += (Math.random() - 0.5) * 0.14;
+      _camLookDesired
+        .copy(_worldPos)
+        .addScaledVector(_sample.up, 1.0);
+
+      this.cameraPos.lerp(_camDesired, 1 - Math.exp(-4.5 * delta));
+      this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-6.5 * delta));
+    } else {
+      // Active racing camera modes
+      if (!this.isDraggingOrbit) {
+        if (this.raceOrbitIdleTimer > 0) {
+          this.raceOrbitIdleTimer -= delta;
+        } else {
+          this.raceOrbitYaw = THREE.MathUtils.damp(this.raceOrbitYaw, 0, 4.5, delta);
+          this.raceOrbitPitch = THREE.MathUtils.damp(this.raceOrbitPitch, 0, 4.5, delta);
+        }
+      }
+
+      const steerInput =
+        (this.keys.left || this.touchControls.left ? -1 : 0) +
+        (this.keys.right || this.touchControls.right ? 1 : 0);
+
+      if (Math.abs(this.raceOrbitYaw) > 0.02 || Math.abs(this.raceOrbitPitch) > 0.02) {
+        const orbitRadius = Math.max(
+          5.5,
+          (this.cameraMode === 'drone' ? 15.8 : this.cameraMode === 'action' ? 7.2 : 9.8) +
+            this.raceZoomOffset
+        );
+        const orbitYaw = Math.PI + this.raceOrbitYaw;
+        const orbitHeight = Math.max(
+          1.4,
+          (this.cameraMode === 'drone' ? 8.8 : 3.6) + this.raceOrbitPitch * 7.5
+        );
+        _camDesired
+          .copy(_worldPos)
+          .addScaledVector(_sample.tangent, Math.cos(orbitYaw) * orbitRadius)
+          .addScaledVector(_sample.right, Math.sin(orbitYaw) * orbitRadius)
+          .addScaledVector(_sample.up, orbitHeight);
+
+        _camLookDesired
+          .copy(_worldPos)
+          .addScaledVector(_sample.up, 1.1);
+
+        this.cameraPos.lerp(_camDesired, 1 - Math.exp(-12 * delta));
+        this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-12 * delta));
+      } else if (this.cameraMode === 'hood') {
+        _camDesired
+          .copy(_worldPos)
+          .addScaledVector(_sample.tangent, 1.15)
+          .addScaledVector(_sample.up, 1.65);
+
+        _camLookDesired
+          .copy(_worldPos)
+          .addScaledVector(_sampleAhead.tangent, 24)
+          .addScaledVector(_sample.up, 1.35);
+
+        this.cameraPos.lerp(_camDesired, 1 - Math.exp(-18 * delta));
+        this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-16 * delta));
+      } else if (this.cameraMode === 'action') {
+        const distBack =
+          (this.isSuperNitroActive ? 8.1 : nitroOn ? 7.6 : 6.9) + this.raceZoomOffset;
+        const heightUp = 2.45;
+        _camDesired
+          .copy(_worldPos)
+          .addScaledVector(_sample.tangent, -Math.max(4.5, distBack))
+          .addScaledVector(_sample.right, -steerInput * 0.95)
+          .addScaledVector(_sample.up, heightUp);
+
+        _camLookDesired
+          .copy(_worldPos)
+          .addScaledVector(_sampleAhead.tangent, 18)
+          .addScaledVector(_sample.up, 1.25);
+
+        this.cameraPos.lerp(_camDesired, 1 - Math.exp(-10.5 * delta));
+        this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-13 * delta));
+      } else if (this.cameraMode === 'drone') {
+        const distBack =
+          (this.isSuperNitroActive ? 17.5 : 15.8) + this.raceZoomOffset;
+        const heightUp = 9.4;
+        _camDesired
+          .copy(_worldPos)
+          .addScaledVector(_sample.tangent, -Math.max(7.0, distBack))
+          .addScaledVector(_sample.right, -steerInput * 1.4)
+          .addScaledVector(_sample.up, heightUp);
+
+        _camLookDesired
+          .copy(_worldPos)
+          .addScaledVector(_sampleAhead.tangent, 15)
+          .addScaledVector(_sample.up, 0.9);
+
+        this.cameraPos.lerp(_camDesired, 1 - Math.exp(-6.5 * delta));
+        this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-9 * delta));
+      } else {
+        // Default 'chase' camera with corner anticipation & dynamic nitro pullback
+        const distBack =
+          (this.isSuperNitroActive ? 11.6 : nitroOn ? 10.8 : 9.6) + this.raceZoomOffset;
+        const heightUp = 3.85;
+        _camDesired
+          .copy(_worldPos)
+          .addScaledVector(_sample.tangent, -Math.max(5.0, distBack))
+          .addScaledVector(_sample.right, -steerInput * 1.15)
+          .addScaledVector(_sample.up, heightUp);
+
+        _camLookDesired
+          .copy(_worldPos)
+          .addScaledVector(_sampleAhead.tangent, 17)
+          .addScaledVector(_sample.up, 1.35);
+
+        this.cameraPos.lerp(_camDesired, 1 - Math.exp(-8.5 * delta));
+        this.cameraLook.lerp(_camLookDesired, 1 - Math.exp(-11.5 * delta));
+      }
+    }
+
+    // Subtle speed rumble when nitro/super-nitro is active & impact shake on stop trigger
+    if (this.phase === 'racing') {
+      if (player.slowTimer > 29.4) {
+        this.cameraPos.x += (Math.random() - 0.5) * 0.16;
+        this.cameraPos.y += (Math.random() - 0.5) * 0.16;
+      } else if (this.isSuperNitroActive) {
+        this.cameraPos.x += (Math.random() - 0.5) * 0.045;
+        this.cameraPos.y += (Math.random() - 0.5) * 0.035;
+      }
     }
 
     this.camera.position.copy(this.cameraPos);
@@ -1260,22 +1524,31 @@ export class RaceEngine {
     this.camera.up.copy(_upTarget);
     this.camera.lookAt(this.cameraLook);
 
-    // Dynamic FOV widening with speed/nitro
-    const targetFov = this.isSuperNitroActive
-      ? 79
-      : nitroOn
-        ? 73
-        : 61 + (player.speed / player.car.physics.maxBaseSpeed) * 6;
+    // Dynamic FOV widening with speed/nitro & camera preset
+    const baseModeFov =
+      this.cameraMode === 'hood' ? 68 : this.cameraMode === 'drone' ? 58 : 61;
+    const targetFov =
+      this.phase === 'finished'
+        ? 58
+        : this.isSuperNitroActive
+          ? baseModeFov + 18
+          : nitroOn
+            ? baseModeFov + 11
+            : baseModeFov + (player.speed / player.car.physics.maxBaseSpeed) * 6;
     this.currentFov = THREE.MathUtils.damp(this.currentFov, targetFov, 6.5, delta);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
     }
 
-    // Subtle camera roll when steering
-    const steerRoll = (this.keys.left || this.touchControls.left ? -1 : 0) +
-      (this.keys.right || this.touchControls.right ? 1 : 0);
-    this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, steerRoll * 0.032, 6, delta);
+    // Dynamic camera roll when steering
+    const steerRoll =
+      this.phase === 'racing'
+        ? (this.keys.left || this.touchControls.left ? -1 : 0) +
+          (this.keys.right || this.touchControls.right ? 1 : 0)
+        : 0;
+    const rollAmt = this.cameraMode === 'hood' ? 0.045 : 0.036;
+    this.cameraRoll = THREE.MathUtils.damp(this.cameraRoll, steerRoll * rollAmt, 6.5, delta);
     this.camera.rotateZ(this.cameraRoll);
   }
 
@@ -1416,6 +1689,13 @@ export class RaceEngine {
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    this.renderer.domElement.removeEventListener(
+      'pointerdown',
+      this.handlePointerDown
+    );
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.removeEventListener('wheel', this.handleWheel);
 
     this.renderer.domElement.removeEventListener(
       'webglcontextlost',

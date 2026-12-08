@@ -11,6 +11,7 @@ import { shuffleQuestions } from './data/questions';
 import { RaceEngine } from './game/RaceEngine';
 import { multiplayerClient } from './network/multiplayerClient';
 import {
+  CameraMode,
   CarConfig,
   CharacterConfig,
   GamePhase,
@@ -65,7 +66,9 @@ export default function App() {
   const selectedCharacterRef = useRef<CharacterConfig>(CHARACTERS[0]);
 
   const [totalLaps, setTotalLaps] = useState<number>(3);
-  const [muted, setMuted] = useState<boolean>(false);
+  const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
+  const [musicMuted, setMusicMuted] = useState<boolean>(false);
+  const [sfxMuted, setSfxMuted] = useState<boolean>(false);
   const [contextLost, setContextLost] = useState<boolean>(false);
 
   const [countdownText, setCountdownText] = useState<string>('3');
@@ -101,6 +104,9 @@ export default function App() {
 
   useEffect(() => {
     phaseRef.current = phase;
+    soundEngine.setMusicIntensity(
+      phase === 'countdown' || phase === 'racing' ? 'race' : 'menu'
+    );
   }, [phase]);
 
   useEffect(() => {
@@ -179,6 +185,9 @@ export default function App() {
             ...netState,
           });
         }
+      },
+      onCameraModeChange: (mode) => {
+        setCameraMode(mode);
       },
       onContextLost: (lost) => {
         setContextLost(lost);
@@ -307,6 +316,7 @@ export default function App() {
               ? `${msg.playerName} missed a question · Stopped for 30s!`
               : `${msg.playerName} crossed the finish line!`;
         setPlayerEventBanner(text);
+        soundEngine.playLobbyEvent();
         if (playerEventTimerRef.current !== null) {
           clearTimeout(playerEventTimerRef.current);
         }
@@ -339,11 +349,24 @@ export default function App() {
     };
   }, [clearScheduledTimers]);
 
-  const toggleMute = useCallback(() => {
+  const toggleMusicMute = useCallback(() => {
     soundEngine.unlock();
-    setMuted((prev) => {
+    soundEngine.playClick();
+    setMusicMuted((prev) => {
       const next = !prev;
-      soundEngine.setMuted(next);
+      soundEngine.setMusicMuted(next);
+      return next;
+    });
+  }, []);
+
+  const toggleSfxMute = useCallback(() => {
+    soundEngine.unlock();
+    setSfxMuted((prev) => {
+      const next = !prev;
+      soundEngine.setSfxMuted(next);
+      if (!next) {
+        soundEngine.playClick();
+      }
       return next;
     });
   }, []);
@@ -387,7 +410,7 @@ export default function App() {
 
   const handleSelectCar = useCallback(
     (car: CarConfig) => {
-      soundEngine.playClick();
+      soundEngine.playSelect();
       setSelectedCar(car);
       engineRef.current?.setShowcaseSelection(car, selectedCharacter);
       if (raceModeRef.current === 'multiplayer' && mpRoomRef.current) {
@@ -403,7 +426,7 @@ export default function App() {
 
   const handleSelectCharacter = useCallback(
     (character: CharacterConfig) => {
-      soundEngine.playClick();
+      soundEngine.playSelect();
       setSelectedCharacter(character);
       engineRef.current?.setShowcaseSelection(selectedCar, character);
       if (raceModeRef.current === 'multiplayer' && mpRoomRef.current) {
@@ -624,8 +647,10 @@ export default function App() {
         <MainMenu
           onPlaySolo={handleGoToCarSelect}
           onPlayMultiplayer={handleGoToMultiplayer}
-          muted={muted}
-          onToggleMute={toggleMute}
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={toggleMusicMute}
+          onToggleSfx={toggleSfxMute}
         />
       )}
 
@@ -648,8 +673,10 @@ export default function App() {
             setPhase('menu');
             engineRef.current?.setPhase('menu');
           }}
-          muted={muted}
-          onToggleMute={toggleMute}
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={toggleMusicMute}
+          onToggleSfx={toggleSfxMute}
         />
       )}
 
@@ -723,8 +750,10 @@ export default function App() {
             multiplayerClient.send({ type: 'rooms:list' });
           }}
           onBack={handleExitToMenu}
-          muted={muted}
-          onToggleMute={toggleMute}
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={toggleMusicMute}
+          onToggleSfx={toggleSfxMute}
         />
       )}
 
@@ -742,8 +771,16 @@ export default function App() {
           feedback={feedback}
           lapToast={lapToast}
           playerEventBanner={playerEventBanner}
-          muted={muted}
-          onToggleMute={toggleMute}
+          cameraMode={cameraMode}
+          onCycleCamera={() => {
+            soundEngine.playClick();
+            const next = engineRef.current?.cycleCameraMode();
+            if (next) setCameraMode(next);
+          }}
+          musicMuted={musicMuted}
+          sfxMuted={sfxMuted}
+          onToggleMusic={toggleMusicMute}
+          onToggleSfx={toggleSfxMute}
           onAnswer={handleAnswer}
           onTouchControl={handleTouchControl}
           onExitToMenu={handleExitToMenu}
