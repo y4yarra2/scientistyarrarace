@@ -1,0 +1,6 @@
+{
+  "name": "Science Speed Racer",
+  "description": "A 3D arcade racing game where answering science trivia fuels speed boosts and super nitro to defeat AI opponents.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
